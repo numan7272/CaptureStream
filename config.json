@@ -1,0 +1,28 @@
+{
+    "general": {
+        "output_dir": "Recordings",
+        "check_interval_seconds": 240,
+        "jitter_seconds": 30,
+        "stream_quality": "best",
+        "log_level": "INFO",
+        "filename_template": "{date}_{time}_{streamer}_{title}.mp4",
+        "max_filename_length": 180
+    },
+    "streamers": [
+        {
+            "platform": "twitch",
+            "username": "shroud",
+            "enabled": true
+        },
+        {
+            "platform": "youtube",
+            "username": "@LofiGirl",
+            "enabled": true
+        },
+        {
+            "platform": "tiktok",
+            "username": "tiktok",
+            "enabled": false
+        }
+    ]
+}
