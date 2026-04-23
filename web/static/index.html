@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CaptureStream</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">◉</div>
+      <div>
+        <h1>CaptureStream</h1>
+        <p class="subtitle">Self-hosted livestream recorder — Twitch · YouTube Live · TikTok Live</p>
+      </div>
+    </div>
+    <div class="status-pill" id="health-pill">connecting…</div>
+  </header>
+
+  <main>
+    <section class="card add-card">
+      <h2>Add a streamer</h2>
+      <p class="hint">
+        Paste a channel URL (e.g. <code>twitch.tv/shroud</code>,
+        <code>youtube.com/@LofiGirl</code>, <code>tiktok.com/@charlidamelio</code>),
+        or type a username and pick the platform.
+      </p>
+      <form id="add-form" class="add-form">
+        <select id="platform" name="platform" aria-label="Platform">
+          <option value="twitch">Twitch</option>
+          <option value="youtube">YouTube</option>
+          <option value="tiktok">TikTok</option>
+        </select>
+        <input
+          type="text"
+          id="input"
+          name="input"
+          placeholder="URL or username (e.g. shroud or https://twitch.tv/shroud)"
+          autocomplete="off"
+          required
+        />
+        <button type="submit" id="add-button">Start watching</button>
+      </form>
+      <div class="message" id="add-message"></div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Watched streamers</h2>
+        <span class="muted" id="streamers-count">0 watched</span>
+      </div>
+      <div class="table-wrap">
+        <table id="streamers-table">
+          <thead>
+            <tr>
+              <th>Streamer</th>
+              <th>Status</th>
+              <th>Now / Last title</th>
+              <th>Recordings</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div class="empty" id="streamers-empty" hidden>
+          Nothing being watched yet. Add a streamer above to get started.
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <h2>Recordings</h2>
+        <span class="muted" id="recordings-count">0 files</span>
+      </div>
+      <div class="table-wrap">
+        <table id="recordings-table">
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>Platform</th>
+              <th>Streamer</th>
+              <th>Size</th>
+              <th>Saved</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div class="empty" id="recordings-empty" hidden>
+          No recordings yet — once a streamer goes live, their VOD will appear here.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>CaptureStream — open source · <a href="https://github.com/" target="_blank" rel="noopener">README</a></span>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

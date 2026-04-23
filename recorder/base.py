@@ -3,12 +3,20 @@ from __future__ import annotations
 import logging
 import subprocess
 import threading
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from .utils import build_output_path
+
+
+STATE_IDLE = "idle"          # polling, stream is offline
+STATE_LIVE = "live"          # live detected, preparing to record
+STATE_RECORDING = "recording"
+STATE_ERROR = "error"
+STATE_STOPPED = "stopped"
 
 
 @dataclass
@@ -52,6 +60,33 @@ class BaseRecorder(ABC):
         self._stop_event = threading.Event()
         self._process: subprocess.Popen | None = None
 
+        # Observable state for UIs. The watch thread owns writes; readers may
+        # snapshot these fields without locking (single-slot assignments are
+        # atomic under the GIL, and readers don't need strict consistency).
+        self.state: str = STATE_IDLE
+        self.current_title: Optional[str] = None
+        self.current_file: Optional[Path] = None
+        self.last_check_at: Optional[float] = None
+        self.last_error: Optional[str] = None
+        self.last_recording_path: Optional[Path] = None
+        self.last_recording_at: Optional[float] = None
+        self.recordings_count: int = 0
+
+    @property
+    def stop_event(self) -> threading.Event:
+        """Expose the per-recorder stop event (used by the watch loop)."""
+        return self._stop_event
+
+    def _mark_check(self, error: Optional[str] = None) -> None:
+        self.last_check_at = time.time()
+        if error:
+            self.state = STATE_ERROR
+            self.last_error = error
+        elif self.state == STATE_ERROR:
+            # Recover from a previous error if this check succeeded.
+            self.state = STATE_IDLE
+            self.last_error = None
+
     # ---------- Public API ----------
 
     @abstractmethod
@@ -73,6 +108,10 @@ class BaseRecorder(ABC):
             self.max_filename_length,
         )
         self.log.info("Recording to %s", output_path)
+
+        self.state = STATE_RECORDING
+        self.current_title = stream.title
+        self.current_file = output_path
 
         attempts = 0
         wrote_any_data = False
@@ -136,18 +175,28 @@ class BaseRecorder(ABC):
             # most muxers will overwrite, which is acceptable for a single
             # continuous recording attempt.
 
+        self.current_file = None
+        self.current_title = None
         if wrote_any_data:
+            self.last_recording_path = output_path
+            self.last_recording_at = time.time()
+            self.recordings_count += 1
+            if not self._stop_event.is_set():
+                self.state = STATE_IDLE
             return output_path
         if output_path.exists() and output_path.stat().st_size == 0:
             try:
                 output_path.unlink()
             except OSError:
                 pass
+        if not self._stop_event.is_set():
+            self.state = STATE_IDLE
         return None
 
     def stop(self) -> None:
         """Signal the recorder to stop and terminate any running subprocess."""
         self._stop_event.set()
+        self.state = STATE_STOPPED
         proc = self._process
         if proc and proc.poll() is None:
             try:

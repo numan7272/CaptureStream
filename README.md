@@ -5,26 +5,32 @@ It continuously polls a configured list of creators on **Twitch**, **YouTube Liv
 and **TikTok Live** and, as soon as one of them goes live, records the stream as a
 local VOD.
 
+- **Web UI** — add a streamer by pasting a URL or typing a username, just like
+  streamrecorder.io, and watch live status in real time.
 - One thread per streamer — detections and recordings run in parallel.
 - Polite polling with jitter so you stay well below platform rate limits.
 - Automatic reconnect if a stream briefly drops mid-broadcast.
 - Clean, structured output: `Recordings/<platform>/<streamer>/<date>_<time>_*.mp4`.
+- Built-in recordings browser with direct downloads.
 
 ## Project layout
 
 ```
 CaptureStream/
-├── main.py              # Entry point + loop manager
-├── config.json          # Example config (streamers + general settings)
-├── requirements.txt     # Python dependencies
-├── recorder/            # Platform logic (checkers + downloaders)
+├── main.py                 # Entry point + loop manager
+├── config.json             # Example config (streamers + general settings)
+├── requirements.txt        # Python dependencies
+├── recorder/               # Platform logic (checkers + downloaders)
 │   ├── __init__.py
-│   ├── base.py          # BaseRecorder + StreamInfo
-│   ├── manager.py       # RecorderManager — one watch thread per streamer
-│   ├── twitch.py        # Twitch checker (GQL) + streamlink recorder
-│   ├── youtube.py       # YouTube Live probe + streamlink recorder
-│   ├── tiktok.py        # TikTok Live probe + yt-dlp recorder
-│   └── utils.py         # Logging setup, filename helpers
+│   ├── base.py             # BaseRecorder + StreamInfo + state
+│   ├── manager.py          # Runtime add/remove + config persistence
+│   ├── twitch.py           # Twitch checker (GQL) + streamlink recorder
+│   ├── youtube.py          # YouTube Live probe + streamlink recorder
+│   ├── tiktok.py           # TikTok Live probe + yt-dlp recorder
+│   └── utils.py            # Logging, filename helpers, URL parser
+├── web/                    # Web UI
+│   ├── server.py           # Flask REST API + werkzeug server
+│   └── static/             # index.html, app.js, style.css
 └── README.md
 ```
 
@@ -102,23 +108,71 @@ requirements) — just pass `--config config.yaml`.
 
 ## Running
 
+By default, CaptureStream starts both the polling manager **and** the web UI
+(on `http://127.0.0.1:7878`):
+
 ```bash
 python main.py
-# or with a custom config path:
-python main.py --config my-config.json
+# or with a custom config / host / port:
+python main.py --config my-config.json --host 0.0.0.0 --port 8080
+# headless (no web UI):
+python main.py --no-web
 ```
 
 You should see log output like:
 
 ```
 2026-04-23 12:34:56 [INFO] manager :: Watching 2 streamer(s); poll interval 240s (±30s).
-2026-04-23 12:34:57 [INFO] twitch:shroud :: Waiting for streams…
+2026-04-23 12:34:56 [INFO] web     :: Web UI available at http://127.0.0.1:7878/
+2026-04-23 12:34:57 [INFO] twitch:shroud :: Watching — waiting for streams…
 2026-04-23 12:39:01 [INFO] twitch:shroud :: Live detected (VALORANT ranked grind) — starting recording.
 2026-04-23 12:39:01 [INFO] twitch:shroud :: Recording to Recordings/twitch/shroud/2026-04-23_12-39-01_shroud_VALORANT ranked grind.mp4
 ```
 
 Press `Ctrl+C` (or send `SIGTERM`) to stop gracefully — active recordings are
 terminated cleanly and any in-flight file is flushed.
+
+## Using the web UI
+
+Open `http://127.0.0.1:7878` in your browser. You can:
+
+- **Add a streamer** by pasting a channel URL — Twitch, YouTube, or TikTok:
+  - `https://twitch.tv/<channel>`
+  - `https://youtube.com/@<handle>` or `https://youtube.com/channel/UC…`
+  - `https://tiktok.com/@<username>`
+- **Add by username**: type just the name (e.g. `shroud`) and pick the platform
+  from the dropdown. YouTube handles without `@` are auto-prefixed.
+- **See live status** update every few seconds: `waiting`, `live`, `recording`,
+  or `error`, with each streamer's last-check timestamp.
+- **Stop watching** a streamer with the *Remove* button — the change is
+  persisted back to `config.json` immediately.
+- **Download recordings** from the *Recordings* table; files stream directly
+  from the configured `output_dir`.
+
+Changes made through the UI are written to `config.json` atomically (temp file
++ rename) so you always have a consistent snapshot on disk.
+
+### REST API
+
+The UI is a thin client over this JSON API, which you can use from your own
+scripts too:
+
+| Method | Path | Description |
+|---|---|---|
+| `GET`    | `/api/streamers`        | List watched streamers with status. |
+| `POST`   | `/api/streamers`        | Body: `{ "input": "<url or name>", "platform": "twitch|youtube|tiktok" }`. |
+| `DELETE` | `/api/streamers/<id>`   | Stop watching. `<id>` is `platform:username`. |
+| `GET`    | `/api/recordings`       | List recorded files. |
+| `GET`    | `/recordings/<path>`    | Download a recorded file (sandboxed to `output_dir`). |
+| `GET`    | `/api/health`           | Liveness probe. |
+
+### Security notes
+
+- The server binds to `127.0.0.1` by default. Only bind to `0.0.0.0` on a
+  trusted network — there is **no authentication**.
+- The download endpoint resolves and re-verifies every path against
+  `output_dir`, and only serves files with known media suffixes (`.mp4`,
+  `.mkv`, `.ts`, `.flv`, `.webm`).
 
 ## How reconnection works
 

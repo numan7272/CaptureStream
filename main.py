@@ -78,6 +78,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=Path("config.json"),
         help="Path to config.json or config.yaml (default: config.json)",
     )
+    parser.add_argument(
+        "--no-web",
+        action="store_true",
+        help="Run headless (no web UI) — CLI-only mode.",
+    )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Host to bind the web UI to (default: 127.0.0.1)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=7878,
+        help="Port for the web UI (default: 7878)",
+    )
     return parser.parse_args(argv)
 
 
@@ -99,25 +115,53 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ERROR] Invalid streamer config: {exc}", file=sys.stderr)
         return 2
 
+    output_dir = Path(general["output_dir"]).expanduser().resolve()
     manager = RecorderManager(
         streamers=streamers,
-        output_dir=Path(general["output_dir"]).expanduser().resolve(),
+        output_dir=output_dir,
         check_interval_seconds=general["check_interval_seconds"],
         jitter_seconds=general["jitter_seconds"],
         stream_quality=general["stream_quality"],
         filename_template=general["filename_template"],
         max_filename_length=general["max_filename_length"],
+        config_path=args.config.resolve(),
+        raw_config=config,
     )
+
+    web_server = None
+    if not args.no_web:
+        try:
+            from web.server import WebServer, create_app
+        except ImportError as exc:
+            print(
+                f"[ERROR] Web UI dependencies missing: {exc}. "
+                "Install with 'pip install -r requirements.txt' or use --no-web.",
+                file=sys.stderr,
+            )
+            return 2
+        app = create_app(manager, output_dir)
+        web_server = WebServer(app, host=args.host, port=args.port)
 
     def _handle_signal(signum, _frame):  # noqa: ANN001
         manager.log.info("Received signal %s, stopping…", signum)
         manager.stop()
 
-    signal.signal(signal.SIGINT, _handle_signal)
-    signal.signal(signal.SIGTERM, _handle_signal)
+    try:
+        signal.signal(signal.SIGINT, _handle_signal)
+        signal.signal(signal.SIGTERM, _handle_signal)
+    except ValueError:
+        # signal.signal() only works on the main thread; skip when embedded.
+        pass
 
     manager.start()
-    manager.run_until_interrupt()
+    if web_server is not None:
+        web_server.start()
+
+    try:
+        manager.run_until_interrupt()
+    finally:
+        if web_server is not None:
+            web_server.stop()
     return 0
 
 
